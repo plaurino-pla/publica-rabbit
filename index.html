@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Publica.la — Evil Rabbit style</title>
+<style>
+  html,body { margin:0; height:100%; background:#000; color:#888; font-family: ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial; }
+  canvas { position:fixed; inset:0; width:100vw; height:100vh; display:block; background:#000; }
+  .hint { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:#555; pointer-events:none; user-select:none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hint">move the cursor across the logo</div>
+
+<script>
+/* ============================================================
+   Evil-Rabbit style "stippled-logo with cursor repulsion" effect,
+   built around the Publica.la logo (loaded inline as a data URI).
+   Technique:
+     1) Rasterize the SVG logo onto an off-screen canvas.
+     2) Scan that bitmap pixel-by-pixel and, for each opaque
+        pixel that survives the stride/jitter, spawn a "particle"
+        with its home position (ox, oy) anchored there.
+     3) Every frame:
+          - apply a soft-falloff repulsion force away from the cursor
+          - apply a spring force back to the home position
+          - apply damping
+          - integrate position
+          - paint a 1-px white dot
+        The canvas is cleared with a semi-transparent black each frame
+        so trails fade smoothly — that's what produces the ringed,
+        smoky look you see on evilrabbit.com.
+   ============================================================ */
+
+const LOGO_DATA_URI = "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODYyIiBoZWlnaHQ9IjIxNiIgdmlld0JveD0iMCAwIDg2MiAyMTYiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGNsaXAtcGF0aD0idXJsKCNjbGlwMF8xMTQzXzExMTcpIj4KPHBhdGggZD0iTTIxNS40NjUgMTA4LjA1QzIxNS40NjUgMTY3LjM3OSAxNjcuMTY3IDIxNS41NzMgMTA3LjcwOSAyMTUuNTczQzQ4LjI1MSAyMTUuNTczIDAgMTY3LjMzMyAwIDEwOC4wNUMwIDQ4Ljc2NjggNDguMjk3OSAwLjUyNjM2NyAxMDcuNzU2IDAuNTI2MzY3QzE2Ny4yMTQgMC41MjYzNjcgMjE1LjUxMiA0OC43MjAxIDIxNS41MTIgMTA4LjA1SDIxNS40NjVaTTE4MC40MzcgNDUuNTM4M0MxNTEuNzg3IDc0LjY0MTcgMTIyLjU3MyAxMDMuMjc3IDkzLjkyMyAxMzIuMzgxQzExMy41NyAxNTEuOTg2IDEzMy43MzQgMTcyLjEwNSAxNTMuODk3IDE5Mi4yMjVDMjA2LjQxNSAxNjQuNjY2IDIyMS4yNzkgOTIuMTQxMiAxODAuNDM3IDQ1LjUzODNaTTEyNC4xNjggODQuMTg2OUMxMjMuNjUyIDgzLjY3MjIgMTIzLjA4OSA4My4xMTA3IDEyMi41NzMgODIuNTk2QzEwMy40ODkgNjMuNTUyNSA4My44NDE0IDQzLjk0NzUgNjQuNzA5OCAyNC44NTcyQzYzLjExNTUgMjMuMjY2MyA2MS41MjEyIDIzLjI2NjMgNTkuOTI2OSAyNC4zNDI1QzQ3LjczNTIgMzEuNzM1MyAzNy4wOTA5IDQwLjc2NTggMjkuMTY2MyA1Mi40MTY1QzI2LjQ5MzUgNTUuNTk4MiAyNC4zODM0IDU5LjI5NDYgMjIuNzg5MSA2Mi40NzYzQzQ0LjAzMDggODMuMTEwNyA2NC4xOTQgMTAzLjc5MiA4NC4zNTcyIDEyMy4zOTdDOTcuNjI3NCAxMTAuMTU1IDExMC44OTggOTcuNDI4NCAxMjQuMTY4IDg0LjE4NjlaTTc1LjM1NDEgMTMyLjM4MUM1Ni4yNjk0IDExMy4zMzcgMzYuNjIyIDkzLjczMiAxNy40OTA0IDc0LjY0MTdDMy43MDQ0IDEwMC42MSAxMy43ODYgMTU0LjA5MSAzNi4wNTkzIDE3MS41NDRDNDkuMzI5NSAxNTguMzAyIDYyLjU5OTcgMTQ1LjA2MSA3NS4zNTQxIDEzMi4zMzRWMTMyLjM4MVpNNzQuODM4MyAxNy45NzlDOTMuOTIzIDM3LjAyMjYgMTEzLjU3IDU2LjYyNzYgMTMyLjcwMiA3NS43MTc5QzE0NS40NTYgNjIuOTkxIDE1OC43MjcgNDkuNzQ5NCAxNzEuNDM0IDM3LjA2OTRDMTQ3LjUyIDEzLjI1MzIgMTA3LjE5MyA1LjI5ODk1IDc0LjgzODMgMTcuOTc5Wk04NC45MTk5IDE0MC44NUM3MS42NDk3IDE1NC4wOTEgNTguMzc5NSAxNjcuMzMzIDQ1LjEwOTMgMTgwLjU3NEM2Mi41OTk3IDE5NS40MDcgODIuODA5OCAyMDMuMzYxIDEwNi4xNjIgMjAzLjg3NkMxMTguMzUzIDIwNC4zOSAxMzAuNTkyIDIwMi4yODUgMTQxLjcwNSAxOTcuNTEyQzEyMi42MiAxNzguNDY5IDEwMy40ODkgMTU5LjM3OCA4NC45MTk5IDE0MC44NVoiIGZpbGw9IiNGRjdFRkEiLz4KPHBhdGggZD0iTTI3MS41IDk1LjMyMjlDMjcxLjUgOTMuMzEwOSAyNzAuNDIyIDkyLjM3NTEgMjY4LjU0NiA5Mi4zNzUxSDI2My4wMTNWODEuMTkyM0gyNzUuMjk4QzI4MS4zNDcgODEuMTkyMyAyODMuNjQ1IDgzLjc2NTcgMjgzLjY0NSA4OC4wNzA0QzI4My42NDUgOTAuMDgyNCAyODMuNTA0IDkxLjcyIDI4My41MDQgOTEuNzJIMjgzLjc4NkMyODMuNzg2IDkxLjcyIDI4OS40NTkgNzkuNjAxNCAzMDYuNDM0IDc5LjYwMTRDMzI0Ljc2OCA3OS42MDE0IDMzNi40OTEgOTQuMTA2MyAzMzYuNDkxIDExNS4yNTVDMzM2LjQ5MSAxMzYuNDA0IDMyMy4yNjggMTUwLjkwOSAzMDUuNDk2IDE1MC45MDlDMjkwLjM5NyAxNTAuOTA5IDI4NC42MyAxNDAuMDA3IDI4NC42MyAxNDAuMDA3SDI4NC4zNDhDMjg0LjM0OCAxNDAuMDA3IDI4NC42MyAxNDIuNDQgMjg0LjYzIDE0NS45MDNWMTc2LjE3NkgyNzEuNTQ3Vjk1LjM2OTdMMjcxLjUgOTUuMzIyOVpNMzAzLjQzMyAxMzkuNjhDMzE0LjIxOCAxMzkuNjggMzIzLjEyNyAxMzAuNzkgMzIzLjEyNyAxMTUuMzQ5QzMyMy4xMjcgOTkuOTA4MyAzMTUuMTU2IDkxLjAxODIgMzAzLjg1NSA5MS4wMTgyQzI5My43MjcgOTEuMDE4MiAyODQuMTYxIDk4LjEzMDMgMjg0LjE2MSAxMTUuNDg5QzI4NC4xNjEgMTI3LjYwOCAyOTAuNzcyIDEzOS42OCAzMDMuNDMzIDEzOS42OFoiIGZpbGw9IiM2QTZBNkEiLz4KPHBhdGggZD0iTTM1Mi42MjIgOTUuMzIyOUMzNTIuNjIyIDkzLjMxMDkgMzUxLjU0NCA5Mi4zNzUxIDM0OS42NjggOTIuMzc1MUgzNDQuMTM1VjgxLjE5MjNIMzU2LjkzNkMzNjMuMTI2IDgxLjE5MjMgMzY1LjcwNSA4My43NjU3IDM2NS43MDUgODkuNTIwOVYxMjEuODA2QzM2NS43MDUgMTMxLjIxMSAzNjcuNTggMTM4Ljc0NCAzNzguMzY1IDEzOC43NDRDMzkyLjM4NiAxMzguNzQ0IDQwMC41OTIgMTI2LjQ4NSA0MDAuNTkyIDExMy4wNTZWODEuMTkyM0g0MTMuNjc0VjEzNS4wOTRDNDEzLjY3NCAxMzcuMTA2IDQxNC43NTMgMTM4LjA0MiA0MTYuNjI4IDEzOC4wNDJINDIyLjE2MlYxNDkuMjI1SDQwOS42NDJDNDAzLjgyNyAxNDkuMjI1IDQwMS4wMTQgMTQ2LjU1OCA0MDEuMDE0IDE0MS42OTJWMTM5LjExOEM0MDEuMDE0IDEzNi45NjYgNDAxLjE1NCAxMzUuMjM1IDQwMS4xNTQgMTM1LjIzNUg0MDAuODczQzM5OC4wNiAxNDEuOTcyIDM4OS4yOTEgMTUwLjgxNiAzNzUuNzg2IDE1MC44MTZDMzYwLjQwNiAxNTAuODE2IDM1Mi42MjIgMTQyLjc2OCAzNTIuNjIyIDEyNC43MDdWOTUuMjc2MVY5NS4zMjI5WiIgZmlsbD0iIzZBNkE2QSIvPgo8cGF0aCBkPSJNNDM1Ljk5NSA2OC40MTg2QzQzNS45OTUgNjYuNDA2NiA0MzQuOTE2IDY1LjQ3MDggNDMzLjA0IDY1LjQ3MDhINDI3LjUwN1Y1NC4yODhINDQwLjQ0OUM0NDYuNDk4IDU0LjI4OCA0NDkuMDc3IDU2Ljg2MTUgNDQ5LjA3NyA2Mi44OTc0Vjg1LjA3NThDNDQ5LjA3NyA4OC4zMDQzIDQ0OC43OTYgOTAuNzM3NCA0NDguNzk2IDkwLjczNzRINDQ5LjA3N0M0NDkuMDc3IDkwLjczNzQgNDU0Ljk4NiA3OS41NTQ2IDQ3MS4wMjIgNzkuNTU0NkM0ODkuMzU3IDc5LjU1NDYgNTAwLjkzOSA5NC4wNTk1IDUwMC45MzkgMTE1LjIwOUM1MDAuOTM5IDEzNi4zNTggNDg3Ljg1NiAxNTAuODYzIDQ2OS45NDQgMTUwLjg2M0M0NTQuNzA0IDE1MC44NjMgNDQ4LjUxNSAxMzkuNDQ2IDQ0OC41MTUgMTM5LjQ0Nkg0NDguMjMzQzQ0OC4yMzMgMTM5LjQ0NiA0NDguNTE1IDE0MS41OTggNDQ4LjUxNSAxNDQuNTQ2VjE0OS4yNzJINDM1Ljk5NVY2OC40MTg2Wk00NjguMDY4IDEzOS42OEM0NzguODUzIDEzOS42OCA0ODcuNzYyIDEzMC43OSA0ODcuNzYyIDExNS4zNDlDNDg3Ljc2MiA5OS45MDgzIDQ3OS43OTEgOTEuMDE4MiA0NjguMzUgOTEuMDE4MkM0NTguMjIxIDkxLjAxODIgNDQ4Ljc5NiA5OC4xMzAyIDQ0OC43OTYgMTE1LjQ4OUM0NDguNzk2IDEyNy42MDggNDU1LjEyNiAxMzkuNjggNDY4LjA2OCAxMzkuNjhaIiBmaWxsPSIjNkE2QTZBIi8+CjxwYXRoIGQ9Ik01MTUuODk3IDY4LjQxODZDNTE1Ljg5NyA2Ni40MDY2IDUxNC44MTkgNjUuNDcwOCA1MTIuOTQzIDY1LjQ3MDhINTA3LjQxVjU0LjI4OEg1MjAuMzUyQzUyNi40MDEgNTQuMjg4IDUyOC45OCA1Ni44NjE1IDUyOC45OCA2Mi44OTc0VjEzNS4wOTRDNTI4Ljk4IDEzNy4xMDYgNTMwLjA1OCAxMzguMDQyIDUzMS45MzQgMTM4LjA0Mkg1MzcuNDY3VjE0OS4yMjVINTI0LjUyNUM1MTguNDc2IDE0OS4yMjUgNTE1Ljg5NyAxNDYuNjUxIDUxNS44OTcgMTQwLjYxNlY2OC40MTg2WiIgZmlsbD0iIzZBNkE2QSIvPgo8cGF0aCBkPSJNNTUyLjk0MSA5NS4zMjI5QzU1Mi45NDEgOTMuMzEwOSA1NTEuODYyIDkyLjM3NTEgNTQ5Ljk4NyA5Mi4zNzUxSDU0NC40NTRWODEuMTkyM0g1NTcuMjU1QzU2My4zMDQgODEuMTkyMyA1NjUuODgzIDgzLjc2NTggNTY1Ljg4MyA4OS44MDE3VjEzNS4wOTRDNTY1Ljg4MyAxMzcuMTA2IDU2Ni45NjEgMTM4LjA0MiA1NjguODM3IDEzOC4wNDJINTc0LjM3VjE0OS4yMjVINTYxLjU2OUM1NTUuNTIgMTQ5LjIyNSA1NTIuOTQxIDE0Ni42NTIgNTUyLjk0MSAxNDAuNjE2Vjk1LjMyMjlaTTU1My4yMjIgNTQuMzM0OUg1NjQuOTQ1VjY3LjkwNEg1NTMuMjIyVjU0LjMzNDlaIiBmaWxsPSIjNkE2QTZBIi8+CjxwYXRoIGQ9Ik02MTkuMzM4IDc5LjYwMTRDNjI3LjU0NCA3OS42MDE0IDY0My44NjIgODIuOTcwMyA2NDMuODYyIDk0LjUyNzRWMTAxLjQ5OUg2MzEuOTk5Vjk3Ljc1NTlDNjMxLjk5OSA5Mi45MzY1IDYyNC4zMDkgOTAuNzg0MiA2MTkuMzM4IDkwLjc4NDJDNjA2LjAyMSA5MC43ODQyIDU5Ni4wMzMgMTAwLjc1IDU5Ni4wMzMgMTE1LjExNUM1OTYuMDMzIDEzMC41NTYgNjA3LjMzNCAxMzkuMzA1IDYyMC4wNDIgMTM5LjMwNUM2MzIuNzQ5IDEzOS4zMDUgNjQxLjE5IDEyOS45MDEgNjQxLjE5IDEyOS45MDFMNjQ2Ljg2MyAxMzkuMTY1QzY0Ni44NjMgMTM5LjE2NSA2MzcuMTU3IDE1MC44NjMgNjE5LjEwNCAxNTAuODYzQzU5Ny42NzUgMTUwLjg2MyA1ODIuNzE2IDEzNS42NTYgNTgyLjcxNiAxMTUuMjA5QzU4Mi43MTYgOTQuNzYxMyA1OTcuMzkzIDc5LjU1NDYgNjE5LjM4NSA3OS41NTQ2TDYxOS4zMzggNzkuNjAxNFoiIGZpbGw9IiM2QTZBNkEiLz4KPHBhdGggZD0iTTY5NS43MjQgMTA2Ljg4SDY5OC42NzlWMTA2LjIyNUM2OTguNjc5IDk0LjI0NjcgNjk0LjIyNCA4OS45NDIgNjgzLjU4IDg5Ljk0MkM2ODAuMzQ0IDg5Ljk0MiA2NzIuMzczIDkwLjczNzQgNjcyLjM3MyA5NS4xODI1Vjk5LjA2Nkg2NjAuMDg3VjkyLjMyODNDNjYwLjA4NyA4MS4xNDU1IDY3Ny4wNjIgNzkuNTU0NiA2ODMuNjczIDc5LjU1NDZDNzA1Ljc1OSA3OS41NTQ2IDcxMS43MTQgOTEuMTExNyA3MTEuNzE0IDEwNi4xNzhWMTM1LjA5NEM3MTEuNzE0IDEzNy4xMDYgNzEyLjc5MyAxMzguMDQyIDcxNC42NjggMTM4LjA0Mkg3MjAuMjAyVjE0OS4yMjVINzA3LjkxNkM3MDEuODY3IDE0OS4yMjUgNjk5LjQyOSAxNDYuMjc3IDY5OS40MjkgMTQxLjQxMUM2OTkuNDI5IDEzOS4xMTggNjk5LjcxIDEzNy4zODcgNjk5LjcxIDEzNy4zODdINjk5LjQyOUM2OTkuNDI5IDEzNy4zODcgNjk0LjAzNiAxNTAuODE2IDY3Ny43MTggMTUwLjgxNkM2NjUuOTk1IDE1MC44MTYgNjU0LjU1NCAxNDMuNzA0IDY1NC41NTQgMTMwLjA4OEM2NTQuNTU0IDEwOC4xOSA2ODQuMTg5IDEwNi44MzMgNjk1LjYzMSAxMDYuODMzTDY5NS43MjQgMTA2Ljg4Wk02ODAuNjI1IDE0MC4zODJDNjkxLjY5MiAxNDAuMzgyIDY5OC44MTkgMTI4LjgyNCA2OTguODE5IDExOC43MThWMTE2LjQyNUg2OTUuNDQzQzY4NS41OTYgMTE2LjQyNSA2NjcuODI0IDExNi45NCA2NjcuODI0IDEyOS40OEM2NjcuODI0IDEzNS4wMDEgNjcxLjk5NyAxNDAuMzgyIDY4MC42MjUgMTQwLjM4MloiIGZpbGw9IiM2QTZBNkEiLz4KPHBhdGggZD0iTTczMi4zOTQgMTM1LjM3NUg3NDUuNzExVjE0OS4yMjVINzMyLjM5NFYxMzUuMzc1WiIgZmlsbD0iIzZBNkE2QSIvPgo8cGF0aCBkPSJNNzY2LjQzNiA2OC40MTg2Qzc2Ni40MzYgNjYuNDA2NiA3NjUuMzU4IDY1LjQ3MDggNzYzLjQ4MiA2NS40NzA4SDc1Ny45NDlWNTQuMjg4SDc3MC44OTFDNzc2Ljk0IDU0LjI4OCA3NzkuNTE5IDU2Ljg2MTUgNzc5LjUxOSA2Mi44OTc0VjEzNS4wOTRDNzc5LjUxOSAxMzcuMTA2IDc4MC41OTcgMTM4LjA0MiA3ODIuNDczIDEzOC4wNDJINzg4LjAwNlYxNDkuMjI1SDc3NS4wNjRDNzY5LjAxNSAxNDkuMjI1IDc2Ni40MzYgMTQ2LjY1MSA3NjYuNDM2IDE0MC42MTZWNjguNDE4NloiIGZpbGw9IiM2QTZBNkEiLz4KPHBhdGggZD0iTTgzNy40NzYgMTA2Ljg4SDg0MC40M1YxMDYuMjI1Qzg0MC40MyA5NC4yNDY3IDgzNS45NzYgODkuOTQyIDgyNS4zMzEgODkuOTQyQzgyMi4wOTYgODkuOTQyIDgxNC4xMjQgOTAuNzM3NCA4MTQuMTI0IDk1LjE4MjVWOTkuMDY2SDgwMS44MzlWOTIuMzI4M0M4MDEuODM5IDgxLjE0NTUgODE4LjgxMyA3OS41NTQ2IDgyNS40MjUgNzkuNTU0NkM4NDcuNTExIDc5LjU1NDYgODUzLjQ2NiA5MS4xMTE3IDg1My40NjYgMTA2LjE3OFYxMzUuMDk0Qzg1My40NjYgMTM3LjEwNiA4NTQuNTQ1IDEzOC4wNDIgODU2LjQyIDEzOC4wNDJIODYxLjk1M1YxNDkuMjI1SDg0OS42NjhDODQzLjYxOSAxNDkuMjI1IDg0MS4xODEgMTQ2LjI3NyA4NDEuMTgxIDE0MS40MTFDODQxLjE4MSAxMzkuMTE4IDg0MS40NjIgMTM3LjM4NyA4NDEuNDYyIDEzNy4zODdIODQxLjE4MUM4NDEuMTgxIDEzNy4zODcgODM1Ljc4OCAxNTAuODE2IDgxOS40NyAxNTAuODE2QzgwNy43NDcgMTUwLjgxNiA3OTYuMzA2IDE0My43MDQgNzk2LjMwNiAxMzAuMDg4Qzc5Ni4zMDYgMTA4LjE5IDgyNS45NDEgMTA2LjgzMyA4MzcuMzgyIDEwNi44MzNMODM3LjQ3NiAxMDYuODhaTTgyMi4zNzcgMTQwLjM4MkM4MzMuNDQ0IDE0MC4zODIgODQwLjU3MSAxMjguODI0IDg0MC41NzEgMTE4LjcxOFYxMTYuNDI1SDgzNy4xOTVDODI3LjM0OCAxMTYuNDI1IDgwOS41NzYgMTE2Ljk0IDgwOS41NzYgMTI5LjQ4QzgwOS41NzYgMTM1LjAwMSA4MTMuNzQ5IDE0MC4zODIgODIyLjM3NyAxNDAuMzgyWiIgZmlsbD0iIzZBNkE2QSIvPgo8L2c+CjxkZWZzPgo8Y2xpcFBhdGggaWQ9ImNsaXAwXzExNDNfMTExNyI+CjxyZWN0IHdpZHRoPSI4NjIiIGhlaWdodD0iMjE1IiBmaWxsPSJ3aGl0ZSIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAwLjUyNjM2NyAwLjUyNjM2NykiLz4KPC9jbGlwUGF0aD4KPC9kZWZzPgo8L3N2Zz4K";
+
+// --- tuning -----------------------------------------------------------------
+const STRIDE        = 2;      // sample every Nth bitmap pixel (lower = denser)
+const ALPHA_MIN     = 80;     // include pixel if alpha >= this (0..255)
+const REPEL_RADIUS  = 110;    // cursor influence in CSS pixels
+const REPEL_STRENGTH= 0.55;   // how hard particles get pushed
+const SPRING        = 0.06;   // pull back toward home
+const DAMPING       = 0.86;   // velocity decay each frame
+const TRAIL_ALPHA   = 0.18;   // 0 = no trails, 1 = clear each frame
+const DOT_SIZE      = 1;      // square dot side (CSS px)
+const TARGET_WIDTH  = 0.62;   // logo width as fraction of viewport width
+
+// --- setup ------------------------------------------------------------------
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d', { alpha: false });
+let DPR = Math.min(window.devicePixelRatio || 1, 2);
+let W = 0, H = 0;
+
+let positions = null;   // Float32Array [x0,y0, x1,y1, ...]
+let homes     = null;   // Float32Array same layout
+let velocities= null;   // Float32Array same layout
+let count     = 0;
+
+let mouseX = -9999, mouseY = -9999;
+
+// --- particle creation from the rasterized logo -----------------------------
+function buildParticles(logoImg) {
+  // Decide rendered logo size based on viewport
+  const aspect = logoImg.width / logoImg.height;
+  const logoW = Math.max(200, Math.min(W * TARGET_WIDTH, 1100));
+  const logoH = logoW / aspect;
+
+  const off = document.createElement('canvas');
+  off.width  = Math.round(logoW);
+  off.height = Math.round(logoH);
+  const octx = off.getContext('2d');
+  octx.clearRect(0, 0, off.width, off.height);
+  octx.drawImage(logoImg, 0, 0, off.width, off.height);
+
+  const data = octx.getImageData(0, 0, off.width, off.height).data;
+  const offX = (W - off.width) / 2;
+  const offY = (H - off.height) / 2;
+
+  const pts = [];
+  for (let y = 0; y < off.height; y += STRIDE) {
+    for (let x = 0; x < off.width; x += STRIDE) {
+      const i = (y * off.width + x) * 4;
+      const a = data[i + 3];
+      if (a < ALPHA_MIN) continue;
+      // tiny jitter so it doesn't look like a strict grid
+      const jx = (Math.random() - 0.5) * 0.8;
+      const jy = (Math.random() - 0.5) * 0.8;
+      pts.push(offX + x + jx, offY + y + jy);
+    }
+  }
+
+  count = pts.length / 2;
+  positions  = new Float32Array(pts);
+  homes      = new Float32Array(pts);
+  velocities = new Float32Array(pts.length); // zeros
+}
+
+// --- resize -----------------------------------------------------------------
+let logoImg = null;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width  = Math.floor(W * DPR);
+  canvas.height = Math.floor(H * DPR);
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+  if (logoImg) buildParticles(logoImg);
+}
+
+// --- input ------------------------------------------------------------------
+addEventListener('mousemove', e => { mouseX = e.clientX; mouseY = e.clientY; });
+addEventListener('mouseleave', () => { mouseX = -9999; mouseY = -9999; });
+addEventListener('touchstart', e => { const t = e.touches[0]; mouseX = t.clientX; mouseY = t.clientY; }, { passive: true });
+addEventListener('touchmove',  e => { const t = e.touches[0]; mouseX = t.clientX; mouseY = t.clientY; }, { passive: true });
+addEventListener('touchend',   () => { mouseX = -9999; mouseY = -9999; });
+addEventListener('resize', resize);
+
+// --- animation loop ---------------------------------------------------------
+function tick() {
+  // soft clear → trails
+  ctx.fillStyle = `rgba(0,0,0,${TRAIL_ALPHA})`;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = '#fff';
+  const r2 = REPEL_RADIUS * REPEL_RADIUS;
+
+  for (let i = 0; i < count; i++) {
+    const ix = i * 2;
+    const iy = ix + 1;
+
+    let x  = positions[ix];
+    let y  = positions[iy];
+    const hx = homes[ix];
+    const hy = homes[iy];
+
+    // spring toward home
+    let ax = (hx - x) * SPRING;
+    let ay = (hy - y) * SPRING;
+
+    // cursor repulsion (soft gaussian-ish falloff)
+    const dx = x - mouseX;
+    const dy = y - mouseY;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < r2 && d2 > 0.0001) {
+      const f = REPEL_STRENGTH * (1 - d2 / r2);
+      const inv = 1 / Math.sqrt(d2);
+      ax += dx * inv * f * 6;
+      ay += dy * inv * f * 6;
+    }
+
+    let vx = (velocities[ix] + ax) * DAMPING;
+    let vy = (velocities[iy] + ay) * DAMPING;
+
+    x += vx;
+    y += vy;
+
+    velocities[ix] = vx;
+    velocities[iy] = vy;
+    positions[ix]  = x;
+    positions[iy]  = y;
+
+    ctx.fillRect(x, y, DOT_SIZE, DOT_SIZE);
+  }
+
+  requestAnimationFrame(tick);
+}
+
+// --- boot -------------------------------------------------------------------
+const img = new Image();
+img.crossOrigin = 'anonymous';
+img.onload = () => {
+  logoImg = img;
+  resize();
+  requestAnimationFrame(tick);
+};
+img.src = LOGO_DATA_URI;
+</script>
+</body>
+</html>
