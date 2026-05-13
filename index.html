@@ -101,10 +101,10 @@ const DEFAULTS = {
   STRIDE:        2,     // sample every Nth bitmap pixel (lower = denser) — rebuilds particles
   ALPHA_MIN:     80,    // include pixel if alpha >= this (0..255) — rebuilds particles
   TARGET_WIDTH:  0.62,  // logo width as fraction of viewport width — rebuilds particles
-  REPEL_RADIUS:  110,   // cursor influence in CSS pixels
-  REPEL_STRENGTH:0.55,  // how hard particles get pushed
-  SPRING:        0.06,  // pull back toward home
-  DAMPING:       0.86,  // velocity decay each frame
+  REPEL_RADIUS:  400,   // cursor influence in CSS pixels
+  REPEL_STRENGTH:2.00,  // how hard particles get pushed
+  SPRING:        0.074, // pull back toward home
+  DAMPING:       0.60,  // velocity decay each frame
   TRAIL_ALPHA:   0.18,  // 0 = no trails, 1 = clear each frame
   DOT_SIZE:      1,     // square dot side (CSS px)
 };
